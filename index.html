@@ -495,7 +495,35 @@
 
   function kpHapusSesi() {
     kpSesi = null;
-    try { localStorage.removeItem('kp_sesi'); } catch (e) {}
+    try {
+      localStorage.removeItem('kp_sesi');
+      Object.keys(localStorage).forEach(k => { if (k.indexOf('kp_c_') === 0) localStorage.removeItem(k); });
+    } catch (e) {}
+  }
+
+  function kpKunci(n) { return 'kp_c_' + (kpSesi && kpSesi.email ? kpSesi.email : '') + '_' + n; }
+  function kpSimpan(n, v) { try { localStorage.setItem(kpKunci(n), JSON.stringify(v)); } catch (e) {} }
+  function kpBaca(n) { try { return JSON.parse(localStorage.getItem(kpKunci(n)) || 'null'); } catch (e) { return null; } }
+
+  // Antrean simpan di belakang layar: tampilan berubah seketika, server menyusul berurutan.
+  let kpRantai = Promise.resolve(), kpTunda = 0;
+  function kpAntre(fn) {
+    kpTunda++;
+    kpRantai = kpRantai.then(fn).catch(() => {}).then(() => { kpTunda--; if (kpTunda === 0) refreshAll(); });
+    return kpRantai;
+  }
+
+  // Tampilkan simpanan terakhir dulu supaya layar langsung terisi, data baru menyusul.
+  function kpPulihkan() {
+    const a = kpBaca('akses'), m = kpBaca('masters'), it = kpBaca('items');
+    if (a) { aku = a; terapkanAkses(); }
+    if (m && m.abk) {
+      masters = m;
+      fillSelect($('abk'), masters.abk, 'Pilih ABK');
+      fillSelect($('pekerjaan'), masters.pekerjaan, 'Pilih pekerjaan');
+      fillSelect($('filterPekerjaan'), masters.pekerjaan, 'Semua pekerjaan');
+    }
+    if (it && it.length) { allItems = it; renderStats(); renderRiwayat(); }
   }
 
   async function kpPost(body) {
@@ -628,6 +656,7 @@
 
   async function loadMasters() {
     masters = await call('getMasters');
+    kpSimpan('masters', masters);
     fillSelect($('abk'), masters.abk, 'Pilih ABK');
     fillSelect($('pekerjaan'), masters.pekerjaan, 'Pilih pekerjaan');
     fillSelect($('filterPekerjaan'), masters.pekerjaan, 'Semua pekerjaan');
@@ -647,6 +676,7 @@
   async function refreshAll() {
     try {
       allItems = await call('listActivities', { urut: 'input' });
+      kpSimpan('items', allItems);
       renderStats();
       renderRiwayat();
     } catch (e) {
@@ -1030,8 +1060,18 @@
     if (name === 'aktivitas') refreshAll();
   }
 
+  function peringatDuplikat(tanggal, idAbk, idPekerjaan) {
+    openModal(
+      `<div class="warn">Eits, udah pernah keinput!</div>
+       <p class="mono">${escapeHtml(namaAbk(idAbk))} · ${escapeHtml(namaPekerjaan(idPekerjaan))} · ${escapeHtml(tanggal)}</p>`,
+      [
+        { label: 'Cek Lagi', ghost: true },
+        { label: 'Tambah Shift', onClick: () => simpan(true) }
+      ]
+    );
+  }
+
   async function simpan(force) {
-    if (busy) return;
     const tanggal = $('tanggal').value;
     const idAbk = $('abk').value;
     const idPekerjaan = $('pekerjaan').value;
@@ -1040,34 +1080,28 @@
     if (!idAbk) return showToast('Pilih nama ABK dulu', true);
     if (!idPekerjaan) return showToast('Pilih pekerjaan dulu', true);
 
-    setBusy(true);
-    try {
-      const res = await call('createActivity', { tanggal, idAbk, idPekerjaan, force: !!force });
-
-      if (res.status === 'warning') {
-        openModal(
-          `<div class="warn">Eits, udah pernah keinput!</div>
-           <p class="mono">${escapeHtml(namaAbk(idAbk))} · ${escapeHtml(namaPekerjaan(idPekerjaan))} · ${escapeHtml(tanggal)}</p>`,
-          [
-            { label: 'Cek Lagi', ghost: true },
-            { label: 'Tambah Shift', onClick: () => simpan(true) }
-          ]
-        );
-        return;
-      }
-
-      if (res.status === 'error') return showToast(res.message, true);
-
-      saveLastDate(tanggal);
-      showToast(res.message);
-      $('abk').value = '';
-      $('pekerjaan').value = '';
-      refreshAll();
-    } catch (e) {
-      showToast(e.message, true);
-    } finally {
-      setBusy(false);
+    // Cek dobel langsung di perangkat supaya peringatan muncul seketika.
+    if (!force && allItems.some(i => i.tanggal === tanggal && i.idAbk === idAbk && i.idPekerjaan === idPekerjaan)) {
+      return peringatDuplikat(tanggal, idAbk, idPekerjaan);
     }
+
+    saveLastDate(tanggal);
+    showToast('Udah keinput, nyiawww! 🐱');
+    $('abk').value = '';
+    $('pekerjaan').value = '';
+    allItems.unshift({ id: 'TMP-' + Date.now(), tanggal, idAbk, namaAbk: namaAbk(idAbk), idPekerjaan, namaPekerjaan: namaPekerjaan(idPekerjaan), catatan: '', dibuatPada: Date.now() });
+    renderStats();
+    renderRiwayat();
+
+    kpAntre(async () => {
+      try {
+        const res = await call('createActivity', { tanggal, idAbk, idPekerjaan, force: !!force });
+        if (res.status === 'warning') showToast('Eits, udah pernah keinput!', true);
+        else if (res.status === 'error') showToast(res.message, true);
+      } catch (e) {
+        showToast('Gagal menyimpan: ' + e.message, true);
+      }
+    });
   }
 
   function renderItem(it) {
@@ -1119,15 +1153,28 @@
     if (!changes.tanggal || !changes.idAbk || !changes.idPekerjaan) {
       return showToast('Lengkapi dulu semua isiannya', true);
     }
-    try {
-      const res = await call('updateActivity', id, changes);
-      if (res.status !== 'ok') return showToast(res.message, true);
-      closeModal();
-      showToast(res.message || 'Perubahan disimpan.');
-      refreshAll();
-    } catch (e) {
-      showToast(e.message, true);
+    if (String(id).indexOf('TMP-') === 0) return showToast('Tunggu sebentar, masih menyimpan...', true);
+    const it = allItems.find(x => x.id === id);
+    if (it) {
+      it.tanggal = changes.tanggal;
+      it.idAbk = changes.idAbk;
+      it.namaAbk = namaAbk(changes.idAbk);
+      it.idPekerjaan = changes.idPekerjaan;
+      it.namaPekerjaan = namaPekerjaan(changes.idPekerjaan);
+      itemCache[id] = it;
     }
+    closeModal();
+    showToast('Perubahan disimpan.');
+    renderStats();
+    renderRiwayat();
+    kpAntre(async () => {
+      try {
+        const res = await call('updateActivity', id, changes);
+        if (res.status !== 'ok') showToast(res.message, true);
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    });
   }
 
   // ----- Hapus aktivitas -----
@@ -1142,14 +1189,19 @@
   }
 
   async function hapus(id) {
-    try {
-      const res = await call('deleteActivity', id);
-      if (res.status === 'error') return showToast(res.message, true);
-      showToast('Aktivitas dihapus.');
-      refreshAll();
-    } catch (e) {
-      showToast(e.message, true);
-    }
+    if (String(id).indexOf('TMP-') === 0) return showToast('Tunggu sebentar, masih menyimpan...', true);
+    allItems = allItems.filter(x => x.id !== id);
+    showToast('Aktivitas dihapus.');
+    renderStats();
+    renderRiwayat();
+    kpAntre(async () => {
+      try {
+        const res = await call('deleteActivity', id);
+        if (res.status === 'error') showToast(res.message, true);
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    });
   }
 
   // ===== Honor =====
@@ -1166,9 +1218,15 @@
     try {
       honorMemuat = true;
       $('hAbk').style.display = 'none';
-      $('hTotal').textContent = '...';
-      $('hList').innerHTML = '<div class="empty dk-memuat">Memuat honor...</div>';
+      const kh = 'honor_' + $('hPeriode').value;
+      const lama = kpBaca(kh);
+      if (lama && lama.items) { honorMemuat = false; honorItems = lama.items; renderHonor(); honorMemuat = true; }
+      else {
+        $('hTotal').textContent = '...';
+        $('hList').innerHTML = '<div class="empty dk-memuat">Memuat honor...</div>';
+      }
       const res = await call('listHonor', $('hPeriode').value);
+      if (res && res.status === 'ok') kpSimpan(kh, res);
       honorMemuat = false;
       if (res.status !== 'ok') { $('hList').innerHTML = ''; return showToast(res.message, true); }
       honorItems = res.items;
@@ -1472,6 +1530,7 @@
     $('riwayat').open = true;
   }
   function mulaiAplikasi() {
+  kpPulihkan();
   loadLastDate();
   // Kabari halaman pembungkus PWA bahwa aplikasi sudah hidup.
   try { window.top.postMessage({ kokom: 'siap' }, '*'); } catch (e) {}
@@ -1484,10 +1543,12 @@
   call('getAkses').then(a => {
     if (a && a.status === 'error') { tampilGerbang(a.message); return; }
     aku = a;
+    kpSimpan('akses', a);
     terapkanAkses();
   }).catch(e => tampilGerbang(e.message));
-  setTimeout(() => { if (aku && aku.peran === 'Admin') loadPengaturan(true); }, 2500);
-  setTimeout(() => { if (aku && aku.peran === 'Admin') loadRekap(true); }, 3500);
+  setTimeout(() => { if (aku && aku.peran === 'Admin') loadPengaturan(true); }, 800);
+  setTimeout(() => { if (aku && aku.peran === 'Admin') loadRekap(true); }, 1500);
+  setTimeout(() => { if (aku && aku.peran === 'Admin') { const p = todayKey().slice(0, 7); call('listHonor', p).then(r => { if (r && r.status === 'ok') kpSimpan('honor_' + p, r); }).catch(() => {}); } }, 2200);
   }
 
   document.getElementById('btnKeluar').addEventListener('click', async () => {
