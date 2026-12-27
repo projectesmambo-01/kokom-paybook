@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#EAF7F4">
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Caveat&family=DM+Mono&family=Fraunces:wght@600;700&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -499,6 +500,238 @@
       localStorage.removeItem('kp_sesi');
       Object.keys(localStorage).forEach(k => { if (k.indexOf('kp_c_') === 0) localStorage.removeItem(k); });
     } catch (e) {}
+  }
+
+  // ===== Jalur cepat dokumen: PDF dibuat di perangkat, Drive menyusul di belakang layar =====
+  const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  function bulanTeks(p) { const a = String(p).split('-'); return BULAN_ID[Number(a[1]) - 1] + ' ' + a[0]; }
+  const pdfLokal = {}, buktiLokal = {}, detCache = {}, dokPending = {};
+  let dokRantai = Promise.resolve(), dokNunggu = 0;
+
+  function dokAntre(kunci, fn) {
+    dokNunggu++;
+    dokPending[kunci] = (dokPending[kunci] || 0) + 1;
+    if (typeof det !== 'undefined' && det) renderDok();
+    dokRantai = dokRantai.then(fn).catch(e => showToast(e.message, true)).then(() => {
+      dokNunggu--;
+      dokPending[kunci]--;
+      if (typeof det !== 'undefined' && det) renderDok();
+    });
+    return dokRantai;
+  }
+
+  function stempelWaktu() {
+    const f = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    const g = t => (f.find(x => x.type === t) || {}).value || '';
+    return g('day') + '/' + g('month') + '/' + g('year') + ' ' + g('hour') + ':' + g('minute');
+  }
+
+  function bufKeB64(buf) {
+    const b = new Uint8Array(buf);
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function b64KeBlob(b64, tipe) {
+    const s = atob(b64), u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return new Blob([u], { type: tipe });
+  }
+  function pdfDariDoc(doc) {
+    const buf = doc.output('arraybuffer');
+    const blob = new Blob([buf], { type: 'application/pdf' });
+    return { blob: blob, base64: bufKeB64(buf), url: URL.createObjectURL(blob) };
+  }
+
+  // Slip Honor: tampilan sama dengan slip lama (kepala mint, tabel rincian, kotak total hijau).
+  function bikinSlipDoc(d, bonus) {
+    const jsPDF = window.jspdf.jsPDF;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const L = 14, R = 196, W = R - L;
+    const hijau = [41, 72, 59], mint = [234, 247, 244], sage = [94, 122, 108], garis = [210, 229, 223], ink = [46, 46, 46], krem = [250, 248, 242];
+    const total = d.subtotal + bonus;
+    doc.setFillColor(mint[0], mint[1], mint[2]);
+    doc.rect(L, 14, W, 26, 'F');
+    const logo = document.querySelector('.logo-lg');
+    try { if (logo) doc.addImage(logo.src, 'PNG', L + 4, 17, 20, 20); } catch (e) {}
+    doc.setFont('times', 'bold'); doc.setFontSize(22); doc.setTextColor(hijau[0], hijau[1], hijau[2]);
+    doc.text('Slip Honor', L + 30, 27);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(sage[0], sage[1], sage[2]);
+    doc.text('Bhumi Bhuvana \u00B7 Honor BMT ' + bulanTeks(d.periode), L + 30, 34);
+    doc.setFontSize(11.5); doc.setTextColor(ink[0], ink[1], ink[2]);
+    let y = 54;
+    const s1 = 'Meoowwww, halo ';
+    doc.text(s1, L, y);
+    const w1 = doc.getTextWidth(s1);
+    doc.setFont('helvetica', 'bold'); doc.text(d.nama, L + w1, y);
+    const w2 = doc.getTextWidth(d.nama);
+    doc.setFont('helvetica', 'normal'); doc.text('!', L + w1 + w2, y);
+    y += 7;
+    const p1 = doc.splitTextToSize('Makasih ya udah bantu BMT selama ' + bulanTeks(d.periode) + '. Ini rincian honor kamu dari ' + d.shift + ' shift yang tercatat.', W);
+    doc.text(p1, L, y);
+    y += p1.length * 5.6 + 8;
+    const xJml = L + 98, xTarif = L + 140, xSub = R - 2;
+    doc.setFontSize(9.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(sage[0], sage[1], sage[2]);
+    doc.text('Pekerjaan', L + 2, y);
+    doc.text('Jumlah', xJml, y, { align: 'right' });
+    doc.text('Per shift', xTarif, y, { align: 'right' });
+    doc.text('Subtotal', xSub, y, { align: 'right' });
+    y += 2.5;
+    doc.setDrawColor(hijau[0], hijau[1], hijau[2]); doc.setLineWidth(0.7); doc.line(L, y, R, y);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(11.5); doc.setTextColor(ink[0], ink[1], ink[2]);
+    doc.setLineWidth(0.25); doc.setDrawColor(garis[0], garis[1], garis[2]);
+    y += 7;
+    d.rincian.forEach(r => {
+      doc.text(String(r.namaPekerjaan), L + 2, y);
+      doc.text(r.jumlah + ' shift', xJml, y, { align: 'right' });
+      doc.text(rupiah(r.tarif), xTarif, y, { align: 'right' });
+      doc.text(rupiah(r.subtotal), xSub, y, { align: 'right' });
+      y += 3; doc.line(L, y, R, y); y += 6.5;
+    });
+    doc.text('Bonus / tambahan', xTarif, y, { align: 'right' });
+    doc.text(rupiah(bonus), xSub, y, { align: 'right' });
+    y += 3; doc.line(L, y, R, y); y += 9;
+    doc.setFillColor(hijau[0], hijau[1], hijau[2]);
+    doc.rect(L, y, W, 14, 'F');
+    doc.setTextColor(krem[0], krem[1], krem[2]); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+    doc.text('Total honor', L + 4, y + 9.2);
+    doc.text(rupiah(total), R - 4, y + 9.2, { align: 'right' });
+    y += 14 + 10;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(11.5); doc.setTextColor(ink[0], ink[1], ink[2]);
+    const p2 = doc.splitTextToSize('Kalau ada shift yang belum kehitung, kabarin aja ya. Makasih udah kerja dengan sepenuh hati. Semoga honornya bikin hari kamu makin cerah, nyiawww!', W);
+    doc.text(p2, L, y);
+    y += p2.length * 5.6 + 6;
+    doc.setFontSize(9.5); doc.setTextColor(sage[0], sage[1], sage[2]);
+    doc.text((d.idPembayaran ? 'ID pembayaran: ' + d.idPembayaran + ' \u00B7 ' : '') + 'Dibuat ' + stempelWaktu() + ' WIB', L, y);
+    return doc;
+  }
+
+  function muatGambar(src) {
+    return new Promise((ok, gagal) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => gagal(new Error('Foto bukti tidak terbaca.'));
+      i.src = src;
+    });
+  }
+  async function tambahHalamanBukti(doc, b64) {
+    const src = 'data:image/jpeg;base64,' + b64;
+    const img = await muatGambar(src);
+    doc.addPage();
+    doc.setFont('times', 'bold'); doc.setFontSize(18); doc.setTextColor(41, 72, 59);
+    doc.text('Bukti Transfer', 14, 24);
+    const maxW = 182, maxH = 245;
+    let w = maxW, hh = w * img.naturalHeight / img.naturalWidth;
+    if (hh > maxH) { hh = maxH; w = hh * img.naturalWidth / img.naturalHeight; }
+    doc.addImage(src, 'JPEG', 14, 32, w, hh);
+  }
+
+  function namaBerkas(jenis, d) { return jenis + ' - ' + d.nama + ' - ' + bulanTeks(d.periode) + '.pdf'; }
+
+  async function bagikanBlob(blob, nama) {
+    const file = new File([blob], nama, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = nama;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    showToast('PDF diunduh. Buka filenya, lalu kirim ke WA.');
+  }
+
+  function terapkanHasilDok(res, p, id, blobs) {
+    const kunci = p + '|' + id;
+    if (res && res.status === 'ok') {
+      if (res.detail) {
+        detCache[kunci] = res.detail;
+        if (typeof det !== 'undefined' && det && det.periode === p && det.idAbk === id) {
+          det = JSON.parse(JSON.stringify(res.detail));
+          if (blobs.slip && det.dok.slip && det.dok.slip.id) pdfLokal[det.dok.slip.id] = blobs.slip;
+          if (blobs.gabungan && det.dok.gabungan && det.dok.gabungan.id) pdfLokal[det.dok.gabungan.id] = blobs.gabungan;
+          renderDok();
+        }
+      }
+      loadHonor();
+    } else {
+      showToast(res && res.message ? res.message : 'Gagal menyimpan ke Drive.', true);
+      call('getHonorLengkap', p, id).then(r => {
+        if (r && r.status === 'ok') {
+          detCache[kunci] = r;
+          if (det && det.periode === p && det.idAbk === id) { det = r; renderDok(); }
+        }
+      }).catch(() => {});
+    }
+  }
+
+  async function slipCepat(bonus, ulang) {
+    const p = det.periode, id = det.idAbk;
+    const sidikKlien = det.rincian.map(r => r.namaPekerjaan + ': ' + r.jumlah + 'x' + r.tarif).sort().join(' | ') + ' | Bonus: ' + bonus;
+    let hasil;
+    try { hasil = pdfDariDoc(bikinSlipDoc(det, bonus)); } catch (e) { showToast('Gagal membuat PDF: ' + e.message, true); return; }
+    det.bonus = bonus; det.total = det.subtotal + bonus; det.sidik = sidikKlien;
+    det.dok.slip = { id: null, status: 'AKTIF', versi: (det.dok.slip ? det.dok.slip.versi : 0) + 1, url: hasil.url, lokal: true, blob: hasil.blob };
+    if (det.dok.gabungan) det.dok.gabungan.status = 'STALE';
+    showToast('Slip Honor siap, nyiawww! 🐱');
+    renderDok();
+    dokAntre(p + '|' + id, async () => {
+      const res = await call('simpanSlipKlien', p, id, bonus, hasil.base64, sidikKlien);
+      if (res && res.status === 'stale') {
+        if (det && det.periode === p && det.idAbk === id) {
+          det = res.detail;
+          if (!ulang) await slipCepat(bonus, true);
+          else renderDok();
+        }
+        return;
+      }
+      terapkanHasilDok(res, p, id, { slip: hasil.blob });
+    });
+  }
+
+  function buktiCepat() {
+    const p = det.periode, id = det.idAbk, kunci = p + '|' + id;
+    const b64 = buktiSiap;
+    buktiSiap = null;
+    buktiLokal[kunci] = b64;
+    const blob = b64KeBlob(b64, 'image/jpeg');
+    det.dok.bukti = { id: null, status: 'AKTIF', versi: (det.dok.bukti ? det.dok.bukti.versi : 0) + 1, url: URL.createObjectURL(blob), lokal: true };
+    if (det.dok.gabungan) det.dok.gabungan.status = 'STALE';
+    showToast('Bukti transfer tersimpan, nyiawww! 🐱');
+    renderDok();
+    dokAntre(kunci, async () => {
+      const res = await call('uploadBukti', p, id, b64);
+      terapkanHasilDok(res, p, id, {});
+    });
+  }
+
+  async function gabunganCepat(bonus) {
+    const p = det.periode, id = det.idAbk, kunci = p + '|' + id;
+    let hasil;
+    try {
+      const doc = bikinSlipDoc(det, bonus);
+      await tambahHalamanBukti(doc, buktiLokal[kunci]);
+      hasil = pdfDariDoc(doc);
+    } catch (e) { showToast('Gagal membuat PDF: ' + e.message, true); return; }
+    det.dok.gabungan = { id: null, status: 'AKTIF', versi: (det.dok.gabungan ? det.dok.gabungan.versi : 0) + 1, url: hasil.url, lokal: true, blob: hasil.blob };
+    showToast('PDF Gabungan siap dikirim, nyiawww! 🐱');
+    renderDok();
+    dokAntre(kunci, async () => {
+      const res = await call('simpanGabunganKlien', p, id, hasil.base64);
+      terapkanHasilDok(res, p, id, { gabungan: hasil.blob });
+    });
+  }
+
+  // Siapkan rincian semua ABK di latar belakang supaya detail honor langsung terbuka.
+  async function kpPrefetchDetail(p, items) {
+    const daftar = (items || []).slice(0, 14);
+    for (let i = 0; i < daftar.length; i += 4) {
+      await Promise.all(daftar.slice(i, i + 4).map(it =>
+        call('getHonorLengkap', p, it.idAbk).then(d => { if (d && d.status === 'ok') detCache[p + '|' + it.idAbk] = d; }).catch(() => {})
+      ));
+    }
   }
 
   function kpKunci(n) { return 'kp_c_' + (kpSesi && kpSesi.email ? kpSesi.email : '') + '_' + n; }
@@ -1231,6 +1464,7 @@
       if (res.status !== 'ok') { $('hList').innerHTML = ''; return showToast(res.message, true); }
       honorItems = res.items;
       renderHonor();
+      kpPrefetchDetail($('hPeriode').value, honorItems);
     } catch (e) {
       honorMemuat = false;
       $('hList').innerHTML = '<div class="empty">Gagal memuat. Coba lagi ya.</div>';
@@ -1276,16 +1510,26 @@
 
   async function openHonorDetail(idAbk) {
     if (dokBusy) return showToast('Tunggu sebentar, masih ' + dokBusy.toLowerCase(), true);
-    openModal('<p class="dk-memuat">Memuat rincian honor...</p>', [{ label: 'Tutup', ghost: true }]);
+    const p = $('hPeriode').value, kunci = p + '|' + idAbk;
+    if (dokPending[kunci] > 0) return showToast('Tunggu sebentar, masih menyimpan ke Drive...', true);
+    const lama = detCache[kunci];
+    if (lama) { det = JSON.parse(JSON.stringify(lama)); buktiSiap = null; renderDetail(); }
+    else openModal('<p class="dk-memuat">Memuat rincian honor...</p>', [{ label: 'Tutup', ghost: true }]);
     try {
-      const d = await call('getHonorLengkap', $('hPeriode').value, idAbk);
+      const d = await call('getHonorLengkap', p, idAbk);
       if (!$('modal').classList.contains('show')) return;
       if (d.status !== 'ok') { closeModal(); return showToast(d.message, true); }
+      detCache[kunci] = d;
+      if (lama) {
+        const utuh = !dokBusy && !(dokPending[kunci] > 0) && det && det.idAbk === idAbk && (!$('hBonus') || $('hBonus').value === String(det.bonus));
+        if (utuh && JSON.stringify(d) !== JSON.stringify(lama)) { det = JSON.parse(JSON.stringify(d)); renderDetail(); }
+        return;
+      }
       det = d;
       buktiSiap = null;
       renderDetail();
     } catch (e) {
-      closeModal();
+      if (!lama) closeModal();
       showToast(e.message, true);
     }
   }
@@ -1336,8 +1580,8 @@
     $('dkTotal').textContent = rupiah(det.subtotal + bonus);
     if ($('hBonus')) $('hBonus').disabled = !!dokBusy;
 
-    let h = '<h2>Dokumen pembayaran</h2>';
-    if (dokBusy) h += '<p class="dk-proses">' + escapeHtml(dokBusy) + '...</p>';
+    let h = '<h2>Dokumen pembayaran</h2>';$1
+    if (dokNunggu > 0) h += '<p class="dk-proses">Menyimpan ke Drive...</p>';
 
     h += '<div class="dk-blok"><b>1. Slip Honor</b>';
     if (!slip) h += '<p class="mono">Belum dibuat.</p>' + dkBtn('slip', 'Buat Slip Honor PDF', false, !det.shift);
@@ -1400,28 +1644,42 @@
 
   async function dokAksi(aksi) {
     const p = det.periode, id = det.idAbk, bonus = bonusInput();
+    const kunci = p + '|' + id;
+    const cepat = !!(window.jspdf && window.jspdf.jsPDF);
     if (aksi === 'slip') {
-      if (await jalankan('Membuat Slip Honor', () => call('buatSlip', p, id, bonus))) loadHonor();
+      if (!cepat) {
+        if (await jalankan('Membuat Slip Honor', () => call('buatSlip', p, id, bonus))) loadHonor();
+        return;
+      }
+      await slipCepat(bonus, false);
     } else if (aksi === 'batalBukti') {
       buktiSiap = null;
       renderDok();
     } else if (aksi === 'simpanBukti') {
-      await jalankan('Mengunggah bukti transfer', async () => {
-        const res = await call('uploadBukti', p, id, buktiSiap);
-        if (res.status === 'ok') buktiSiap = null;
-        return res;
-      });
+      buktiCepat();
     } else if (aksi === 'gabungan') {
-      await jalankan('Membuat PDF Gabungan', () => call('buatGabungan', p, id));
-    } else if (aksi === 'bagiSlip') {
-      await jalankan('Menyiapkan PDF', () => bagikanPdf(det.dok.slip.id));
-    } else if (aksi === 'bagiGabungan') {
-      await jalankan('Menyiapkan PDF', () => bagikanPdf(det.dok.gabungan.id));
+      if (cepat && buktiLokal[kunci]) { await gabunganCepat(bonus); return; }
+      await jalankan('Membuat PDF Gabungan', async () => { await dokRantai; return call('buatGabungan', p, id); });
+    } else if (aksi === 'bagiSlip' || aksi === 'bagiGabungan') {
+      const d = aksi === 'bagiSlip' ? det.dok.slip : det.dok.gabungan;
+      const blob = d && (d.blob || pdfLokal[d.id]);
+      if (blob) { await bagikanBlob(blob, namaBerkas(aksi === 'bagiSlip' ? 'Slip Honor' : 'Honor Lengkap', det)); return; }
+      await jalankan('Menyiapkan PDF', () => bagikanPdf(d.id));
     } else if (aksi === 'paid') {
-      if (await jalankan('Menandai Paid', () => call('markPaid', p, id, bonus))) {
-        renderDetail();
-        loadHonor();
-      }
+      det.paid = true; det.bonus = bonus; det.total = det.subtotal + bonus; det.tanggalBayar = 'hari ini';
+      renderDetail();
+      dokAntre(kunci, async () => {
+        const res = await call('markPaid', p, id, bonus);
+        if (res && res.status === 'ok') {
+          if (res.detail) { detCache[kunci] = res.detail; if (det && det.periode === p && det.idAbk === id) { det = res.detail; renderDok(); } }
+          showToast(res.message || 'Ditandai Paid.');
+          loadHonor();
+        } else {
+          showToast(res && res.message ? res.message : 'Gagal menandai Paid.', true);
+          const r2 = await call('getHonorLengkap', p, id);
+          if (r2 && r2.status === 'ok' && det && det.periode === p && det.idAbk === id) { det = r2; renderDetail(); }
+        }
+      });
     }
   }
 
