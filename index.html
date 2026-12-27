@@ -1657,6 +1657,8 @@
       renderDok();
     } else if (aksi === 'simpanBukti') {
       buktiCepat();
+      // Bukti masuk = otomatis Paid + PDF Gabungan siap dibagikan
+      if (cepat) { await gabunganCepat(bonus); await dokAksi('paid'); }
     } else if (aksi === 'gabungan') {
       if (cepat && buktiLokal[kunci]) { await gabunganCepat(bonus); return; }
       await jalankan('Membuat PDF Gabungan', async () => { await dokRantai; return call('buatGabungan', p, id); });
