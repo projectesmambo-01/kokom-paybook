@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kokom's Paybook</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kokom">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#EAF7F4">
+<style>
+  html, body { margin: 0; height: 100%; background: #EAF7F4; }
+  body { display: flex; flex-direction: column; font-family: -apple-system, system-ui, sans-serif; color: #29483B; }
+  #app { flex: 1; width: 100%; border: 0; display: block; min-height: 0; }
+  /* Di iPhone, area bawah (garis Home) dilapisi warna yang sama dengan menu bawah aplikasi. */
+  #dasar { background: #FAF8F2; height: env(safe-area-inset-bottom); flex: none; }
+  #bantu {
+    display: none; position: fixed; left: 0.75rem; right: 0.75rem; top: calc(0.75rem + env(safe-area-inset-top));
+    background: #F5E6A3; color: #2E2E2E; border-radius: 18px; padding: 0.85rem 1rem; font-size: 0.9rem;
+    line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,0.15); z-index: 10;
+  }
+  #bantu a { color: #29483B; font-weight: 600; }
+  #bantu button { margin-top: 0.6rem; border: 0; border-radius: 14px; background: #29483B; color: #FAF8F2; padding: 0.5rem 1rem; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<iframe id="app" title="Kokom's Paybook" allow="web-share; clipboard-write; fullscreen; camera; microphone=()"></iframe>
+<div id="dasar"></div>
+<div id="bantu">
+  Aplikasinya belum tampil. Biasanya karena login Google belum terbaca di jendela ini.
+  <br><a id="langsung" target="_top" rel="noopener">Buka langsung di browser</a>
+  <br><button id="coba">Coba lagi</button>
+</div>
+<script>
+  // Alamat aplikasi Apps Script (Web App). Ganti di sini kalau nanti URL-nya berubah.
+  var ALAMAT = 'https://script.google.com/macros/s/AKfycbxBgEd-fRjZu_zpw0_TkSY3kpsVKXIpQZepzKsiF2-8damph3hPFg5kY5PkXRwBr10Rdw/exec';
+
+  var bingkai = document.getElementById('app');
+  var bantu = document.getElementById('bantu');
+  var siap = false;
+  var penunggu = null;
+
+  document.getElementById('langsung').href = ALAMAT;
+
+  function muat() {
+    siap = false;
+    bantu.style.display = 'none';
+    bingkai.src = ALAMAT;
+    clearTimeout(penunggu);
+    // Aplikasi mengirim sinyal "siap" begitu halamannya hidup. Kalau tidak datang, tampilkan bantuan.
+    penunggu = setTimeout(function () { if (!siap) bantu.style.display = 'block'; }, 15000);
+  }
+
+  window.addEventListener('message', function (ev) {
+    var asal = String(ev.origin || '');
+    var sah = /(^https:\/\/script\.google\.com$)|(\.googleusercontent\.com$)/.test(asal);
+    if (sah && ev.data && ev.data.kokom === 'siap') {
+      siap = true;
+      bantu.style.display = 'none';
+    }
+  });
+
+  document.getElementById('coba').onclick = muat;
+  muat();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>
