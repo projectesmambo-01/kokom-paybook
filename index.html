@@ -1499,7 +1499,7 @@
       <div class="honor-right">
         <div class="honor-amt">${rupiah(i.total)}</div>
         <span class="badge ${paid ? 'badge-paid' : 'badge-belum'}">${escapeHtml(i.status)}</span>
-        <button class="link-btn" data-abk="${escapeHtml(i.idAbk)}">Detail</button>
+        <button class="link-btn" data-abk="${escapeHtml(i.idAbk)}">${paid ? 'Lihat Slip' : 'Cetak Slip'}</button>
       </div>
     </div>`;
   }
