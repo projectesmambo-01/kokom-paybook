@@ -814,6 +814,7 @@
     try {
       const s = await kpPost({ fn: 'masuk', idToken: resp.credential });
       kpSesi = s;
+      try { kpSimpan('akses', { status: 'ok', email: s.email, nama: s.nama, peran: s.peran }); } catch (e) {}
       try { localStorage.setItem('kp_sesi', JSON.stringify(s)); } catch (e) {}
       location.reload();
     } catch (e) {
@@ -1658,7 +1659,7 @@
     } else if (aksi === 'simpanBukti') {
       buktiCepat();
       // Bukti masuk = otomatis Paid + PDF Gabungan siap dibagikan
-      if (cepat) { await gabunganCepat(bonus); await dokAksi('paid'); }
+      if (cepat) { await gabunganCepat(bonus); if (det.dok.gabungan && det.dok.gabungan.status === 'AKTIF') await dokAksi('paid'); }
     } else if (aksi === 'gabungan') {
       if (cepat && buktiLokal[kunci]) { await gabunganCepat(bonus); return; }
       await jalankan('Membuat PDF Gabungan', async () => { await dokRantai; return call('buatGabungan', p, id); });
@@ -1805,10 +1806,19 @@
     aku = a;
     kpSimpan('akses', a);
     terapkanAkses();
+    siapkanLatar();
   }).catch(e => tampilGerbang(e.message));
-  setTimeout(() => { if (aku && aku.peran === 'Admin') loadPengaturan(true); }, 800);
-  setTimeout(() => { if (aku && aku.peran === 'Admin') loadRekap(true); }, 1500);
-  setTimeout(() => { if (aku && aku.peran === 'Admin') { const p = todayKey().slice(0, 7); call('listHonor', p).then(r => { if (r && r.status === 'ok') kpSimpan('honor_' + p, r); }).catch(() => {}); } }, 2200);
+  // Siapkan Pengaturan, Rekap, daftar honor, dan rincian tiap ABK langsung (tanpa jeda) supaya semua menu tampil instan.
+  let latarJalan = false;
+  function siapkanLatar() {
+    if (latarJalan || !aku || aku.peran !== 'Admin') return;
+    latarJalan = true;
+    const p = todayKey().slice(0, 7);
+    call('listHonor', p).then(r => { if (r && r.status === 'ok') { kpSimpan('honor_' + p, r); kpPrefetchDetail(p, r.items); } }).catch(() => {});
+    loadPengaturan(true);
+    loadRekap(true);
+  }
+  siapkanLatar();
   }
 
   document.getElementById('btnKeluar').addEventListener('click', async () => {
@@ -1827,7 +1837,6 @@
     document.body.appendChild(btn);
     function muatUlang() {
       if (typeof dokNunggu !== 'undefined' && dokNunggu > 0 && !confirm('Masih menyimpan ke Drive. Kalau dimuat ulang sekarang, yang belum tersimpan bisa hilang. Lanjut?')) return;
-      Object.keys(localStorage).filter(k => k.indexOf('kp_c_') === 0).forEach(k => localStorage.removeItem(k));
       location.reload();
     }
     btn.addEventListener('click', muatUlang);
