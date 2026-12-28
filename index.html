@@ -1597,33 +1597,8 @@
     else h += '<p class="mono">Versi ' + slip.versi + ' siap.</p>' + dkPdf(slip, 'bagiSlip');
     h += '</div>';
 
-    h += '<div class="dk-blok"><b>2. Bukti Transfer</b>';
-    if (buktiSiap) {
-      h += '<img class="dk-preview" src="data:image/jpeg;base64,' + buktiSiap + '" alt="Preview bukti transfer">' +
-        '<div class="btn-row">' + dkBtn('batalBukti', 'Batal', true) + dkBtn('simpanBukti', 'Simpan Bukti', false) + '</div>';
-    } else {
-      const boleh = !!slip && !dokBusy;
-      h += bukti
-        ? '<p class="mono">Versi ' + bukti.versi + ' tersimpan.</p><a class="btn dk-btn ghost" href="' + escapeHtml(bukti.url) + '" target="_blank" rel="noopener">Lihat Bukti Transfer</a>'
-        : '<p class="mono">' + (slip ? 'Belum ada. Pilih foto atau screenshot.' : 'Buat Slip Honor dulu, baru bisa tambah bukti.') + '</p>';
-      h += '<label class="btn dk-btn' + (bukti ? ' ghost' : '') + (boleh ? '' : ' mati') + '"' + (boleh ? ' for="bFile"' : '') + '>' +
-        (bukti ? 'Ganti Bukti Transfer' : 'Tambahkan Bukti Transfer') + '</label>' +
-        '<input type="file" id="bFile" accept="image/jpeg,image/png,image/webp" style="display:none"' + (boleh ? '' : ' disabled') + '>';
-    }
-    h += '</div>';
-
-    h += '<div class="dk-blok"><b>3. PDF Gabungan</b>';
-    if (gabOk) h += '<p class="mono">Versi ' + gab.versi + ' siap, slip + bukti.</p>' + dkPdf(gab, 'bagiGabungan');
-    else {
-      const siap = slipOk && !!bukti;
-      h += (gab && siap ? '<p class="dk-basi">PDF versi ' + gab.versi + ' sudah tidak terbaru.</p>'
-        : '<p class="mono">' + (siap ? 'Slip dan bukti jadi satu PDF.' : 'Butuh slip terbaru dan bukti transfer.') + '</p>') +
-        dkBtn('gabungan', gab ? 'Perbarui PDF Gabungan' : 'Buat PDF Gabungan', false, !siap);
-    }
-    h += '</div>';
-
     if (!det.paid) {
-      h += '<div class="dk-blok"><b>4. Status</b><p class="mono">' +
+      h += '<div class="dk-blok"><b>2. Status</b><p class="mono">' +
         (slipOk ? 'Setelah Paid, angka honor dikunci.' : 'Aktif setelah Slip Honor terbaru dibuat.') + '</p>' +
         dkBtn('paid', 'Tandai Sudah Dibayar', false, !slipOk) + '</div>';
     }
