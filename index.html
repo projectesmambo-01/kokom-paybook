@@ -1817,6 +1817,14 @@
     call('listHonor', p).then(r => { if (r && r.status === 'ok') { kpSimpan('honor_' + p, r); kpPrefetchDetail(p, r.items); } }).catch(() => {});
     loadPengaturan(true);
     loadRekap(true);
+    // Dua bulan sebelumnya juga disiapkan, supaya ganti bulan di Honor dan Rekap langsung tampil.
+    const d = new Date();
+    [1, 2].forEach(k => {
+      const x = new Date(d.getFullYear(), d.getMonth() - k, 1);
+      const pk = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
+      call('listHonor', pk).then(r => { if (r && r.status === 'ok') { kpSimpan('honor_' + pk, r); kpPrefetchDetail(pk, r.items); } }).catch(() => {});
+      call('getRekap', pk).then(r => { if (r && r.status !== 'error') rkCache[pk] = r; }).catch(() => {});
+    });
   }
   siapkanLatar();
   }
