@@ -505,7 +505,7 @@
   // ===== Jalur cepat dokumen: PDF dibuat di perangkat, Drive menyusul di belakang layar =====
   const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   function bulanTeks(p) { const a = String(p).split('-'); return BULAN_ID[Number(a[1]) - 1] + ' ' + a[0]; }
-  const pdfLokal = {}, buktiLokal = {}, detCache = {}, dokPending = {};
+  const pdfLokal = {}, buktiLokal = {}, detCache = {}, dokPending = {}, dokPaidLokal = {};
   let dokRantai = Promise.resolve(), dokNunggu = 0;
 
   function dokAntre(kunci, fn) {
@@ -649,7 +649,14 @@
       if (res.detail) {
         detCache[kunci] = res.detail;
         if (typeof det !== 'undefined' && det && det.periode === p && det.idAbk === id) {
+          const prev = det;
           det = JSON.parse(JSON.stringify(res.detail));
+          // Dokumen lokal yang belum sampai di server tetap dipakai, dan status Paid lokal tidak ditimpa dulu.
+          ['slip', 'bukti', 'gabungan'].forEach(k => {
+            const a = prev.dok && prev.dok[k], b = det.dok[k];
+            if (a && a.lokal && (!b || (b.versi || 0) < (a.versi || 0) || b.status === 'STALE')) det.dok[k] = a;
+          });
+          if (dokPaidLokal[kunci] && !det.paid) { det.paid = true; det.bonus = prev.bonus; det.total = prev.total; det.tanggalBayar = prev.tanggalBayar; }
           if (blobs.slip && det.dok.slip && det.dok.slip.id) pdfLokal[det.dok.slip.id] = blobs.slip;
           if (blobs.gabungan && det.dok.gabungan && det.dok.gabungan.id) pdfLokal[det.dok.gabungan.id] = blobs.gabungan;
           renderDok();
@@ -1536,7 +1543,7 @@
   }
 
   function bonusInput() {
-    return det.paid ? det.bonus : Math.max(0, Math.round(Number($('hBonus').value) || 0));
+    return (det.paid || !$('hBonus')) ? det.bonus : Math.max(0, Math.round(Number($('hBonus').value) || 0));
   }
 
   function renderDetail() {
@@ -1670,9 +1677,10 @@
       await jalankan('Menyiapkan PDF', () => bagikanPdf(d.id));
     } else if (aksi === 'paid') {
       det.paid = true; det.bonus = bonus; det.total = det.subtotal + bonus; det.tanggalBayar = 'hari ini';
+      dokPaidLokal[kunci] = true;
       renderDetail();
       dokAntre(kunci, async () => {
-        const res = await call('markPaid', p, id, bonus);
+        const res = await call('markPaid', p, id, bonus).finally(() => { delete dokPaidLokal[kunci]; });
         if (res && res.status === 'ok') {
           if (res.detail) { detCache[kunci] = res.detail; if (det && det.periode === p && det.idAbk === id) { det = res.detail; renderDok(); } }
           showToast(res.message || 'Ditandai Paid.');
@@ -1822,7 +1830,7 @@
     [1, 2].forEach(k => {
       const x = new Date(d.getFullYear(), d.getMonth() - k, 1);
       const pk = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
-      call('listHonor', pk).then(r => { if (r && r.status === 'ok') { kpSimpan('honor_' + pk, r); kpPrefetchDetail(pk, r.items); } }).catch(() => {});
+      call('listHonor', pk).then(r => { if (r && r.status === 'ok') { kpSimpan('honor_' + pk, r); } }).catch(() => {});
       call('getRekap', pk).then(r => { if (r && r.status !== 'error') rkCache[pk] = r; }).catch(() => {});
     });
   }
