@@ -1818,6 +1818,40 @@
     location.reload();
   });
 
+  // ===== Tombol muat ulang + petunjuk kalau loading kelamaan =====
+  (function () {
+    const gaya = 'background:none;border:0;color:var(--sage);font:inherit;font-size:0.78rem;cursor:pointer;text-decoration:underline';
+    const btn = document.createElement('button');
+    btn.id = 'btnRefresh'; btn.type = 'button'; btn.textContent = 'Muat ulang';
+    btn.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 0.5rem);right:4.6rem;z-index:30;' + gaya;
+    document.body.appendChild(btn);
+    function muatUlang() {
+      if (typeof dokNunggu !== 'undefined' && dokNunggu > 0 && !confirm('Masih menyimpan ke Drive. Kalau dimuat ulang sekarang, yang belum tersimpan bisa hilang. Lanjut?')) return;
+      Object.keys(localStorage).filter(k => k.indexOf('kp_c_') === 0).forEach(k => localStorage.removeItem(k));
+      location.reload();
+    }
+    btn.addEventListener('click', muatUlang);
+    const chip = document.createElement('div');
+    chip.style.cssText = 'position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:0.7rem;background:var(--forest,#29483B);color:#FAF8F2;padding:0.6rem 1rem;border-radius:999px;font-size:0.85rem;box-shadow:0 4px 18px rgba(0,0,0,.2)';
+    chip.innerHTML = '<span>Lama banget ya? 🐱</span>';
+    const b2 = document.createElement('button');
+    b2.type = 'button'; b2.textContent = 'Muat ulang';
+    b2.style.cssText = 'background:#CBEEE9;color:#29483B;border:0;border-radius:999px;padding:0.3rem 0.8rem;font:inherit;font-weight:600;cursor:pointer';
+    b2.addEventListener('click', muatUlang);
+    chip.appendChild(b2);
+    document.body.appendChild(chip);
+    let aktif = 0, timer = null;
+    const asli = call;
+    call = function () {
+      aktif++;
+      if (!timer) timer = setTimeout(() => { chip.style.display = 'flex'; }, 6000);
+      const p = asli.apply(this, arguments);
+      const selesai = () => { aktif--; if (aktif <= 0) { aktif = 0; clearTimeout(timer); timer = null; chip.style.display = 'none'; } };
+      p.then(selesai, selesai);
+      return p;
+    };
+  })();
+
   if (kpSesi && kpSesi.sesi && kpSesi.hingga > Date.now()) mulaiAplikasi();
   else { kpHapusSesi(); tampilLogin(); }
 </script>
