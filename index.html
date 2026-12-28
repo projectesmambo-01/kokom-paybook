@@ -733,7 +733,7 @@
 
   // Siapkan rincian semua ABK di latar belakang supaya detail honor langsung terbuka.
   async function kpPrefetchDetail(p, items) {
-    const daftar = (items || []).slice(0, 14);
+    const daftar = (items || []).filter(it => !detCache[p + '|' + it.idAbk]).slice(0, 14);
     for (let i = 0; i < daftar.length; i += 4) {
       await Promise.all(daftar.slice(i, i + 4).map(it =>
         call('getHonorLengkap', p, it.idAbk).then(d => { if (d && d.status === 'ok') detCache[p + '|' + it.idAbk] = d; }).catch(() => {})
@@ -1659,6 +1659,7 @@
         if (res && res.status === 'ok') {
           if (res.detail) { detCache[kunci] = res.detail; if (det && det.periode === p && det.idAbk === id) { det = res.detail; renderDok(); } }
           showToast(res.message || 'Ditandai Paid.');
+          call('getRekap', p).then(r => { if (r && r.status !== 'error') { rkCache[p] = r; if ($('rkPeriode').value === p && $('tab-rekap') && $('tab-rekap').offsetParent) renderRekap(r); } }).catch(() => {});
           loadHonor();
         } else {
           showToast(res && res.message ? res.message : 'Gagal menandai Paid.', true);
